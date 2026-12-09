@@ -13,7 +13,8 @@ struct ExportSheet: View {
             }
 
             Picker("Format", selection: $model.kind) {
-                ForEach(ExportKind.allCases) { kind in
+                // Backups use pg_dump, so they're for Postgres only.
+                ForEach(ExportKind.allCases.filter { $0 != .dump || model.workspace?.config.kind == .postgres }) { kind in
                     Text(kind.title).tag(kind)
                 }
             }

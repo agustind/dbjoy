@@ -75,7 +75,8 @@ struct MCPActivity: Identifiable {
 final class MCPServer {
     static let shared = MCPServer()
     static let maxRows = 1000
-    static let statementTimeout = "30s"
+    static let timeoutSeconds = 30
+    static let statementTimeout = "\(timeoutSeconds)s"
     /// Protocol revisions this server speaks; the client's choice is echoed when known.
     static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -401,8 +402,8 @@ final class MCPServer {
 
                 case Self.executeSQL:
                     let sql = entry.sql ?? ""
-                    _ = await db.execute("BEGIN", maxRows: 1)
-                    _ = await db.execute("SET LOCAL statement_timeout = '\(Self.statementTimeout)'", maxRows: 1)
+                    try await db.run(["BEGIN", db.dialect.statementTimeoutStatement(seconds: Self.timeoutSeconds)],
+                                     orElse: ["ROLLBACK"])
                     let result = await db.execute(sql, maxRows: Self.maxRows)
                     _ = await db.execute(result.error == nil ? "COMMIT" : "ROLLBACK", maxRows: 1)
                     if let error = result.error {
@@ -420,10 +421,11 @@ final class MCPServer {
                         entry.error = violation
                         return (violation + " DBJoy's MCP server only reads.", true)
                     }
-                    _ = await db.execute("BEGIN TRANSACTION READ ONLY", maxRows: 1)
-                    _ = await db.execute("SET LOCAL statement_timeout = '\(Self.statementTimeout)'", maxRows: 1)
+                    try await db.run(db.dialect.beginReadOnlyStatements
+                                         + [db.dialect.statementTimeoutStatement(seconds: Self.timeoutSeconds)],
+                                     orElse: db.dialect.endReadOnlyStatements)
                     let result = await db.execute(sql, maxRows: Self.maxRows)
-                    _ = await db.execute("ROLLBACK", maxRows: 1)
+                    for statement in db.dialect.endReadOnlyStatements { _ = await db.execute(statement, maxRows: 1) }
                     if let error = result.error {
                         entry.error = error.fullDescription
                         return (error.fullDescription, true)

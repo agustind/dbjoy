@@ -1,8 +1,10 @@
 import Foundation
 
-/// A parsed PostgreSQL connection string: a URL (`postgres://user:pass@host:5432/db?sslmode=require`)
-/// or a libpq keyword/value string (`host=localhost dbname=app user=me`).
+/// A parsed connection string: a URL (`postgres://user:pass@host:5432/db?sslmode=require`,
+/// `mysql://user:pass@host:3306/db`) or a libpq keyword/value string (`host=localhost dbname=app user=me`).
 public struct ConnectionString: Equatable, Sendable {
+    /// The engine named by a URL's scheme; `nil` for keyword/value strings.
+    public var kind: DatabaseKind?
     public var host: String?
     public var port: Int?
     public var user: String?
@@ -34,9 +36,8 @@ public struct ConnectionString: Equatable, Sendable {
     /// True for text that looks like a connection string (used to offer clipboard contents).
     public static func looksLikeConnectionString(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if trimmed.hasPrefix("postgres://") || trimmed.hasPrefix("postgresql://") || trimmed.hasPrefix("jdbc:postgresql://") {
-            return true
-        }
+        let schemes = ["postgres://", "postgresql://", "jdbc:postgresql://", "mysql://", "mariadb://", "jdbc:mysql://"]
+        if schemes.contains(where: trimmed.hasPrefix) { return true }
         return !trimmed.contains("\n") && trimmed.range(of: #"(^|\s)(host|dbname|user)\s*="#, options: .regularExpression) != nil
     }
 
@@ -46,18 +47,22 @@ public struct ConnectionString: Equatable, Sendable {
         if text.lowercased().hasPrefix("jdbc:") { text.removeFirst(5) }
         let lower = text.lowercased()
         if lower.hasPrefix("postgres://") || lower.hasPrefix("postgresql://") {
-            return try parseURL(text)
+            return try parseURL(text, kind: .postgres)
+        }
+        if lower.hasPrefix("mysql://") || lower.hasPrefix("mariadb://") {
+            return try parseURL(text, kind: .mysql)
         }
         if lower.contains("://") {
-            throw ParseError(message: "Only postgres:// and postgresql:// URLs are supported.")
+            throw ParseError(message: "Only postgres://, postgresql:// and mysql:// URLs are supported.")
         }
         return try parseKeywordValue(text)
     }
 
     // MARK: URL form
 
-    private static func parseURL(_ text: String) throws -> ConnectionString {
+    private static func parseURL(_ text: String, kind: DatabaseKind) throws -> ConnectionString {
         var result = ConnectionString()
+        result.kind = kind
         var rest = Substring(text[text.range(of: "://")!.upperBound...])
 
         // Fragment and query.
@@ -192,25 +197,36 @@ public struct ConnectionString: Equatable, Sendable {
         case "user": user = value
         case "password": password = value
         case "dbname", "database": database = value
-        case "sslmode", "ssl":
+        case "sslmode", "ssl", "ssl-mode", "ssl_mode":
             if key.lowercased() == "ssl", value == "true" || value == "1" {
                 sslMode = .require
-            } else if let mode = SSLMode(rawValue: value) {
+            } else if let mode = SSLMode(rawValue: value) ?? Self.mysqlSSLModes[value.uppercased()] {
                 sslMode = mode
             } else {
                 throw ParseError(message: "Unknown sslmode “\(value)”.")
             }
-        case let keyword where Self.passThroughKeywords.contains(keyword):
+        case let keyword where kind != .mysql && Self.passThroughKeywords.contains(keyword):
             options[keyword] = value
         default:
             ignored.append(key)
         }
     }
 
+    /// MySQL's `ssl-mode` values.
+    static let mysqlSSLModes: [String: SSLMode] = [
+        "DISABLED": .disable, "PREFERRED": .prefer, "REQUIRED": .require,
+        "VERIFY_CA": .verifyCA, "VERIFY_IDENTITY": .verifyFull,
+    ]
+
     // MARK: Applying
 
     /// Fills a connection config from the parsed values, leaving unspecified fields as they are.
     public func apply(to config: inout ConnectionConfig) {
+        if let kind, kind != config.kind {
+            if config.user == config.kind.defaultUser { config.user = kind.defaultUser }
+            if config.port == config.kind.defaultPort { config.port = kind.defaultPort }
+            config.kind = kind
+        }
         if let host { config.host = host }
         if let port { config.port = port } else if host != nil { config.port = config.kind.defaultPort }
         if let user { config.user = user }

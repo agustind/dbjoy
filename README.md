@@ -9,7 +9,7 @@
 </pre>
 </div>
 
-The AI-first PostgreSQL client for the Mac. Ask questions about your data in plain language and get answers backed
+The AI-first PostgreSQL and MySQL client for the Mac. Ask questions about your data in plain language and get answers backed
 by real queries, or have the SQL written for you, with your own Anthropic or OpenAI key. Then browse schemas, edit
 data safely, write SQL and export, all in a fast, keyboard-friendly SwiftUI app. More database engines can be added
 as drivers.
@@ -28,7 +28,7 @@ in Settings → General, or use **DBJoy → Check for Updates…**). It installs
 release's checksum and is signed and notarized with DBJoy's Developer ID.
 
 - macOS 15 or later, Apple Silicon
-- Self-contained: libpq, pg_dump (for backups) and psql (for copying databases) ship inside the app
+- Self-contained: libpq, libmysqlclient, pg_dump (for backups) and psql (for copying databases) ship inside the app
 
 ## Features
 
@@ -53,8 +53,9 @@ release's checksum and is signed and notarized with DBJoy's Developer ID.
 
 ### Connections
 - Saved connections grouped into folders and tagged by environment: local, development, testing, staging, production
-- Paste a connection string (`postgres://user:pass@host:5432/db?sslmode=require` or `host=… dbname=…`) to fill in a
-  new connection; DBJoy also offers one it finds on the clipboard
+- PostgreSQL and MySQL 8 or later (see [MySQL](#mysql) for what differs)
+- Paste a connection string (`postgres://user:pass@host:5432/db?sslmode=require`, `mysql://user:pass@host:3306/db` or
+  `host=… dbname=…`) to fill in a new connection; DBJoy also offers one it finds on the clipboard
 - Passwords stored in the macOS Keychain; SSL modes supported
 - SSH tunnels: reach databases whose port is blocked from your network through an SSH server (agent, private key or
   password auth). Set it up in the connection form, or straight from the "Couldn't connect" screen
@@ -151,6 +152,19 @@ release's checksum and is signed and notarized with DBJoy's Developer ID.
 - Full restorable backup via `pg_dump` (bundled with the app)
 - Rows stream from a single consistent snapshot, so large tables don't load into memory
 
+### MySQL
+- Each MySQL database shows up in the database switcher, and its tables, views, functions and procedures in the sidebar.
+  Leave the connection's database empty to start in the first one you can see
+- Browsing, search, safe editing, structure editing, the SQL editor, export to CSV, JSON or SQL, the ER diagram, the AI
+  assistant and MCP work as they do with PostgreSQL. Explain shows MySQL's plan table
+- MySQL commits schema changes (`CREATE`, `ALTER`, `DROP`) as they run, so a failed batch of structure changes or
+  assistant changes can't roll back the DDL that already ran. Row edits still commit all at once
+- Read-only connections and the assistant's and MCP clients' read-only queries use a read-only session, which also
+  blocks schema changes
+- Binary columns show as `0x…` hex. Edit them with an expression (`=0x00FF`); tables keyed by a binary column can't be
+  edited from the grid
+- PostgreSQL only: Compare Schemas, Copy Database and Backup (pg_dump)
+
 ### Appearance
 - Light and dark themes; follows the system by default, or pick one in **View → Appearance** or Settings (⌘,)
 
@@ -243,6 +257,8 @@ Run `/mcp` in Claude Code to check that DBJoy is connected.
 
 - macOS 15+, Xcode 16+ (Swift 6)
 - libpq: `brew install libpq` (keg-only; the package links `/opt/homebrew/opt/libpq`, override with `LIBPQ_PREFIX`)
+- libmysqlclient: `brew install mysql-client` (keg-only; the package links `/opt/homebrew/opt/mysql-client`, override
+  with `MYSQLCLIENT_PREFIX`)
 
 ### Build and run
 
@@ -278,6 +294,8 @@ arrays, ranges, JSON, network types, a generated column…) for testing editors.
 ```sh
 swift test                       # unit tests (lexer, splitter, completion, SQL generation)
 DBJOY_TEST_PG=1 swift test       # + integration and export tests against the sample database
+DBJOY_TEST_MYSQL=1 swift test    # + MySQL driver tests; they create dbjoy_mysql_test on 127.0.0.1:3306 as root
+                                 #   (DBJOY_TEST_MYSQL_PORT, _USER and _PASSWORD point them elsewhere)
 
 scripts/ssh-test-server.sh       # throwaway sshd on 127.0.0.1:52222 next to the sample database
 DBJOY_TEST_SSH=1 DBJOY_TEST_SSH_KEY=/tmp/dbjoy_test_key swift test --filter SSHTunnelTests
@@ -293,6 +311,9 @@ Sources/
                    SQLDialect (edit + DDL generation), SQL lexer/splitter, completion, export encoders
   PostgresDriver/  libpq wrapper (serial queue per connection, single-row streaming,
                    cancellation, notices) + Postgres introspection and dialect
+  CMySQL/          system module for libmysqlclient
+  MySQLDriver/     libmysqlclient wrapper (serial queue per connection, multi-statement scripts,
+                   streaming, KILL QUERY cancellation) + information_schema introspection and dialect
   DBJoy/           SwiftUI app; AppKit for the data grid (NSTableView) and SQL editor (NSTextView)
     MCP/           local MCP server (Streamable HTTP on 127.0.0.1) for Claude Code and other clients
     Compare/       schema compare window (the diff and migration SQL live in PostgresDriver)

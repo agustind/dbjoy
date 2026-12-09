@@ -4,24 +4,28 @@ import Foundation
 
 public enum DatabaseKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case postgres
+    case mysql
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .postgres: "PostgreSQL"
+        case .mysql: "MySQL"
         }
     }
 
     public var defaultPort: Int {
         switch self {
         case .postgres: 5432
+        case .mysql: 3306
         }
     }
 
     public var defaultUser: String {
         switch self {
         case .postgres: "postgres"
+        case .mysql: "root"
         }
     }
 }

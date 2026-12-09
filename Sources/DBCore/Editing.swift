@@ -279,6 +279,16 @@ public protocol SQLDialect: Sendable {
     /// What it takes to make `target` look like `source` (schema compare).
     func schemaChanges(from source: SchemaSnapshot, to target: SchemaSnapshot) -> [SchemaChange]
 
+    /// SQL that calls a function or procedure with the given arguments, one per input parameter.
+    func callStatement(for routine: ObjectRef, parameters: [RoutineParameter], arguments: [RoutineArgument]) -> String
+
+    /// Statements that start a transaction in which nothing can change, for queries from the assistant
+    /// and MCP clients, and the statements that roll it back afterwards.
+    var beginReadOnlyStatements: [String] { get }
+    var endReadOnlyStatements: [String] { get }
+    /// Limits how long each following statement may run, at least until the current transaction ends.
+    func statementTimeoutStatement(seconds: Int) -> String
+
     var keywords: [String] { get }
     var functions: [String] { get }
     var dataTypes: [String] { get }
@@ -333,6 +343,13 @@ public extension SQLDialect {
     }
 
     func resetSequenceStatements(for structure: TableStructure) -> [String] { [] }
+
+    var beginReadOnlyStatements: [String] { ["BEGIN TRANSACTION READ ONLY"] }
+    var endReadOnlyStatements: [String] { ["ROLLBACK"] }
+
+    func statementTimeoutStatement(seconds: Int) -> String {
+        "SET LOCAL statement_timeout = '\(seconds)s'"
+    }
 
     /// Turns what the user typed as a column default into SQL. Expressions (numbers, quoted strings,
     /// `true`/`false`/`null`, `CURRENT_TIMESTAMP`-style keywords, function calls, casts, operators) are

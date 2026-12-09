@@ -58,6 +58,10 @@ final class CompareSide {
             state = .empty
             return
         }
+        guard config.kind == .postgres else {
+            state = .failed("This works with PostgreSQL connections only. \(config.displayName) is \(config.kind.displayName).")
+            return
+        }
         password = ConnectionStore.shared.password(for: config)
         if !config.savePassword, password == nil {
             state = .needsPassword(nil)

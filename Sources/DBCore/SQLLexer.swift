@@ -76,12 +76,12 @@ public enum SQLLexer {
                 add(.string, start, min(i, n))
                 continue
             }
-            // "quoted identifier"
-            if c == ch("\"") {
+            // "quoted identifier", or MySQL's `quoted identifier`
+            if c == ch("\"") || c == ch("`") {
                 i += 1
                 while i < n {
-                    if u[i] == ch("\"") {
-                        if at(i + 1) == ch("\"") { i += 2; continue }
+                    if u[i] == c {
+                        if at(i + 1) == c { i += 2; continue }
                         i += 1
                         break
                     }
@@ -185,7 +185,7 @@ public enum SQLLexer {
             || c == ch("N") || c == ch("n")
     }
     static func isOperatorChar(_ c: UInt16) -> Bool {
-        "+-*/<>=~!@#%^&|`?:".utf16.contains(c)
+        "+-*/<>=~!@#%^&|?:".utf16.contains(c)
     }
 }
 
@@ -197,14 +197,16 @@ public struct SQLStatement: Hashable, Sendable {
 
 public enum SQLSplitter {
     /// Splits a script into statements on top-level semicolons. Comment-only fragments are dropped.
+    /// Semicolons inside a routine body (`BEGIN ATOMIC … END` in Postgres, `BEGIN … END` blocks in a
+    /// MySQL `CREATE PROCEDURE`, function, trigger or event) don't end the statement.
     public static func split(_ sql: String) -> [SQLStatement] {
-        let tokens = SQLLexer.tokens(in: sql)
+        let tokens = SQLLexer.tokens(in: sql).filter { $0.kind != .comment }
         let u = Array(sql.utf16)
         var statements: [SQLStatement] = []
         var first: Int?
         var last = 0
         var atomicDepth = 0
-        var previousKeyword = ""
+        var firstKeyword = ""
 
         func flush() {
             if let start = first {
@@ -213,26 +215,38 @@ public enum SQLSplitter {
             first = nil
         }
 
-        for token in tokens {
-            if token.kind == .comment { continue }
+        var index = 0
+        while index < tokens.count {
+            let token = tokens[index]
+            index += 1
             if token.kind == .punctuation, token.text == ";", atomicDepth == 0 {
                 flush()
-                previousKeyword = ""
+                firstKeyword = ""
                 continue
             }
-            if token.kind == .keyword {
-                let word = token.text.uppercased()
-                if word == "ATOMIC", previousKeyword == "BEGIN" {
-                    atomicDepth += 1
-                } else if atomicDepth > 0, word == "CASE" {
-                    atomicDepth += 1
-                } else if atomicDepth > 0, word == "END" {
-                    atomicDepth -= 1
-                }
-                previousKeyword = word
+            if first == nil {
+                first = token.range.lowerBound
+                firstKeyword = token.text.uppercased()
             }
-            if first == nil { first = token.range.lowerBound }
             last = token.range.upperBound
+            guard token.kind == .keyword else { continue }
+            switch token.text.uppercased() {
+            case "BEGIN" where firstKeyword == "CREATE":
+                atomicDepth += 1
+            case "CASE" where atomicDepth > 0:
+                atomicDepth += 1
+            case "END" where atomicDepth > 0:
+                // END IF / END LOOP / END WHILE / END REPEAT close blocks that weren't counted; END CASE closes a CASE.
+                let next = index < tokens.count ? tokens[index].text.uppercased() : ""
+                if ["IF", "LOOP", "WHILE", "REPEAT", "CASE"].contains(next) {
+                    last = tokens[index].range.upperBound
+                    index += 1
+                    if next != "CASE" { continue }
+                }
+                atomicDepth -= 1
+            default:
+                break
+            }
         }
         flush()
         return statements

@@ -57,7 +57,8 @@ struct ConnectionFormView: View {
                     }
                     HStack(spacing: 8) {
                         TextField("Connection string", text: $connectionString,
-                                  prompt: Text("postgres://user:password@host:5432/database"))
+                                  prompt: Text(config.kind == .mysql ? "mysql://user:password@host:3306/database"
+                                                                     : "postgres://user:password@host:5432/database"))
                             .font(.system(.body, design: .monospaced))
                             .onSubmit { applyConnectionString(reportErrors: true) }
                             .onChange(of: connectionString) { _, _ in applyConnectionString(reportErrors: false) }
@@ -80,7 +81,7 @@ struct ConnectionFormView: View {
                 } header: {
                     Text("Quick setup")
                 } footer: {
-                    Text("Paste a postgres:// URL or key=value string to fill in the fields below. The string itself isn't saved; the password goes to the Keychain.")
+                    Text("Paste a postgres:// or mysql:// URL, or a key=value string, to fill in the fields below. The string itself isn't saved; the password goes to the Keychain.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -109,9 +110,18 @@ struct ConnectionFormView: View {
                     Picker("Type", selection: $config.kind) {
                         ForEach(DatabaseKind.allCases) { Text($0.displayName).tag($0) }
                     }
+                    .onChange(of: config.kind) { old, new in
+                        // Fields still at the old engine's defaults follow the new one.
+                        if config.port == old.defaultPort {
+                            config.port = new.defaultPort
+                            portText = String(new.defaultPort)
+                        }
+                        if config.user == old.defaultUser { config.user = new.defaultUser }
+                    }
                 }
                 Section("Server") {
-                    TextField("Host", text: $config.host, prompt: Text("localhost or /tmp socket dir"))
+                    TextField("Host", text: $config.host,
+                              prompt: Text(config.kind == .mysql ? "localhost or /tmp/mysql.sock" : "localhost or /tmp socket dir"))
                     TextField("Port", text: $portText)
                         .onChange(of: portText) { _, value in
                             if let port = Int(value) { config.port = port }
@@ -119,7 +129,8 @@ struct ConnectionFormView: View {
                     TextField("User", text: $config.user)
                     SecureField("Password", text: $password)
                     Toggle("Save password in Keychain", isOn: $config.savePassword)
-                    TextField("Database", text: $config.database, prompt: Text("postgres"))
+                    TextField("Database", text: $config.database,
+                              prompt: Text(config.kind == .mysql ? "Optional; the first one you can see" : "postgres"))
                     Picker("SSL mode", selection: $config.sslMode) {
                         ForEach(SSLMode.allCases) { Text($0.rawValue).tag($0) }
                     }

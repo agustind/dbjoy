@@ -27,6 +27,24 @@ struct SQLSplitterTests {
         #expect(SQLSplitter.split(sql).count == 3)
     }
 
+    @Test func keepsMySQLRoutineBodiesTogether() {
+        let sql = """
+        CREATE PROCEDURE p(IN n INT)
+        BEGIN
+          DECLARE i INT DEFAULT 0;
+          WHILE i < n DO SET i = i + 1; END WHILE;
+          IF n > 1 THEN SELECT `a;b` FROM t; END IF;
+          CASE n WHEN 1 THEN SELECT 1; ELSE BEGIN SELECT 2; END; END CASE;
+          SELECT CASE WHEN n > 0 THEN 'x' END;
+        END;
+        SELECT 3; BEGIN; SELECT 4
+        """
+        let texts = SQLSplitter.split(sql).map(\.text)
+        #expect(texts.count == 4)
+        #expect(texts.first?.hasSuffix("END") == true)
+        #expect(texts.dropFirst() == ["SELECT 3", "BEGIN", "SELECT 4"])
+    }
+
     @Test func dropsCommentOnlyFragments() {
         #expect(SQLSplitter.split("-- nothing\n;  ; /* x */").isEmpty)
     }

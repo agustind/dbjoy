@@ -57,17 +57,38 @@ struct ConnectionStringTests {
 
     @Test func errors() {
         #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("") }
-        #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("mysql://root@localhost/db") }
+        #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("redis://localhost:6379") }
         #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("postgres://h:99999/db") }
         #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("postgres://h/db?sslmode=sometimes") }
         #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("just some text") }
         #expect(throws: ConnectionString.ParseError.self) { try ConnectionString.parse("password='unterminated") }
     }
 
+    @Test func mysqlURLSwitchesKindAndDefaults() throws {
+        let parsed = try ConnectionString.parse("mysql://app:s3cret@db.example.com/shop?ssl-mode=VERIFY_IDENTITY&application_name=x")
+        #expect(parsed.kind == .mysql)
+        #expect(parsed.sslMode == .verifyFull)
+        // libpq options mean nothing to MySQL.
+        #expect(parsed.options.isEmpty)
+        #expect(parsed.ignored == ["application_name"])
+
+        var config = ConnectionConfig()
+        parsed.apply(to: &config)
+        #expect(config.kind == .mysql)
+        #expect(config.port == 3306)
+        #expect(config.user == "app")
+
+        // Pasting a Postgres URL into a MySQL connection switches it back.
+        var other = ConnectionConfig(kind: .mysql)
+        try ConnectionString.parse("postgres://h/app").apply(to: &other)
+        #expect(other.kind == .postgres && other.port == 5432 && other.user == "postgres")
+    }
+
     @Test func detection() {
         #expect(ConnectionString.looksLikeConnectionString("postgres://x"))
         #expect(ConnectionString.looksLikeConnectionString(" postgresql://u@h/db "))
         #expect(ConnectionString.looksLikeConnectionString("host=db dbname=app"))
+        #expect(ConnectionString.looksLikeConnectionString("jdbc:mysql://h:3306/db"))
         #expect(!ConnectionString.looksLikeConnectionString("SELECT * FROM users"))
         #expect(!ConnectionString.looksLikeConnectionString("https://example.com"))
     }

@@ -171,6 +171,10 @@ final class QueryTabModel: Identifiable {
             messages = [QueryMessage(kind: .error, text: "This statement is already an EXPLAIN. Run it to see its output.")]
             return nil
         }
+        guard workspace.config.kind == .postgres else {
+            // The plan view reads Postgres plans. MySQL's plan table shows one row per step instead.
+            return Task { await execute("EXPLAIN FORMAT=TRADITIONAL \(statement)", recordHistory: false) }
+        }
         let analyze = !(workspace.dialect?.isWriteStatement(statement) ?? true)
         let sql = "EXPLAIN (\(analyze ? "ANALYZE, BUFFERS, " : "")FORMAT JSON) \(statement)"
         return Task { await runExplain(sql, statement: statement) }

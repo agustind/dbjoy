@@ -97,6 +97,16 @@ public extension DatabaseConnection {
         try await query(sql, parameters: [])
     }
 
+    /// Runs setup statements, such as starting a transaction, one at a time. When one fails,
+    /// runs `cleanup` and throws, so nothing runs without the setup it relies on.
+    func run(_ statements: [String], orElse cleanup: [String]) async throws {
+        for statement in statements {
+            guard let error = await execute(statement, maxRows: 1).error else { continue }
+            for statement in cleanup { _ = await execute(statement, maxRows: 1) }
+            throw error
+        }
+    }
+
     func parameters(of routine: ObjectRef) async throws -> [RoutineParameter] {
         throw DatabaseError("This database doesn't support running routines from DBJoy.")
     }

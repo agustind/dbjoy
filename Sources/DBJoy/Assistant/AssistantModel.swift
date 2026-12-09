@@ -312,10 +312,14 @@ final class AssistantModel {
     private func run(_ sql: String, step: AssistantStep, call: ToolCall, readOnly: Bool) async -> ToolOutput {
         do {
             let connection = try await session()
-            _ = await connection.execute(readOnly ? "BEGIN TRANSACTION READ ONLY" : "BEGIN", maxRows: 1)
+            let dialect = connection.dialect
+            try await connection.run(readOnly ? dialect.beginReadOnlyStatements : ["BEGIN"],
+                                     orElse: readOnly ? dialect.endReadOnlyStatements : ["ROLLBACK"])
             let result = await connection.execute(sql, maxRows: Self.maxRows)
             let succeeded = result.error == nil && !Task.isCancelled
-            _ = await connection.execute(readOnly || !succeeded ? "ROLLBACK" : "COMMIT", maxRows: 1)
+            for statement in readOnly ? dialect.endReadOnlyStatements : [succeeded ? "COMMIT" : "ROLLBACK"] {
+                _ = await connection.execute(statement, maxRows: 1)
+            }
 
             step.result = result.results.last(where: \.returnsRows) ?? result.results.last
             if let error = result.error {
